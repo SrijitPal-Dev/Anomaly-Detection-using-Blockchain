@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anomaly Detection Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .header h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+
+        .stat-card h3 {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .stat-card .value {
+            font-size: 32px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .stat-card.anomalies .value {
+            color: #e74c3c;
+        }
+
+        .stat-card.normal .value {
+            color: #27ae60;
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .chart-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .chart-card h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 18px;
+        }
+
+        .data-table {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            overflow-x: auto;
+        }
+
+        .data-table h2 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+        }
+
+        tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .anomaly-row {
+            background-color: #fee;
+            border-left: 4px solid #e74c3c;
+        }
+
+        .normal-row {
+            background-color: #efe;
+            border-left: 4px solid #27ae60;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .badge-anomaly {
+            background-color: #e74c3c;
+            color: white;
+        }
+
+        .badge-normal {
+            background-color: #27ae60;
+            color: white;
+        }
+
+        .last-update {
+            color: #666;
+            font-size: 12px;
+            margin-top: 10px;
+        }
+
+        .refresh-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+
+        .refresh-btn:hover {
+            background: #5568d3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔍 Anomaly Detection Dashboard</h1>
+            <p>Real-time monitoring of sensor data and detected anomalies</p>
+            <div class="last-update" id="lastUpdate">Last update: Loading...</div>
+            <button class="refresh-btn" onclick="loadData()">Refresh Data</button>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>Total Logs</h3>
+                <div class="value" id="totalLogs">0</div>
+            </div>
+            <div class="stat-card anomalies">
+                <h3>Anomalies Detected</h3>
+                <div class="value" id="totalAnomalies">0</div>
+            </div>
+            <div class="stat-card normal">
+                <h3>Normal Readings</h3>
+                <div class="value" id="normalCount">0</div>
+            </div>
+        </div>
+
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h2>Temperature Over Time</h2>
+                <canvas id="tempChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h2>Humidity Over Time</h2>
+                <canvas id="humidityChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h2>Pressure Over Time</h2>
+                <canvas id="pressureChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h2>Anomaly Distribution</h2>
+                <canvas id="anomalyChart"></canvas>
+            </div>
+        </div>
+
+        <div class="data-table">
+            <h2>Recent Logs</h2>
+            <table id="logsTable">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Sensor ID</th>
+                        <th>Temperature (°C)</th>
+                        <th>Humidity (%)</th>
+                        <th>Pressure (hPa)</th>
+                        <th>Status</th>
+                        <th>Anomaly Score</th>
+                    </tr>
+                </thead>
+                <tbody id="logsTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let tempChart, humidityChart, pressureChart, anomalyChart;
+
+        function initCharts() {
+            const chartOptions = {
+                responsive: true,
+                maintainAspectRatio: true,
+                scales: {
+                    y: {
+                        beginAtZero: false
+                    }
+                }
+            };
+
+            tempChart = new Chart(document.getElementById('tempChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: chartOptions
+            });
+
+            humidityChart = new Chart(document.getElementById('humidityChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: chartOptions
+            });
+
+            pressureChart = new Chart(document.getElementById('pressureChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: chartOptions
+            });
+
+            anomalyChart = new Chart(document.getElementById('anomalyChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Normal', 'Anomalies'],
+                    datasets: [{
+                        data: [0, 0],
+                        backgroundColor: ['#27ae60', '#e74c3c']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true
+                }
+            });
+        }
+
+        function updateCharts(data) {
+            const logs = data.logs || [];
+            const anomalies = data.anomalies || [];
+            
+            // Sort by timestamp
+            logs.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+            
+            const labels = logs.map(log => {
+                const date = new Date(log.timestamp);
+                return date.toLocaleTimeString();
+            });
+
+            // Temperature chart
+            tempChart.data.labels = labels;
+            tempChart.data.datasets = [{
+                label: 'Temperature (°C)',
+                data: logs.map(log => log.temperature),
+                borderColor: 'rgb(75, 192, 192)',
+                backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                tension: 0.1
+            }];
+            tempChart.update();
+
+            // Humidity chart
+            humidityChart.data.labels = labels;
+            humidityChart.data.datasets = [{
+                label: 'Humidity (%)',
+                data: logs.map(log => log.humidity),
+                borderColor: 'rgb(54, 162, 235)',
+                backgroundColor: 'rgba(54, 162, 235, 0.2)',
+                tension: 0.1
+            }];
+            humidityChart.update();
+
+            // Pressure chart
+            pressureChart.data.labels = labels;
+            pressureChart.data.datasets = [{
+                label: 'Pressure (hPa)',
+                data: logs.map(log => log.pressure),
+                borderColor: 'rgb(255, 99, 132)',
+                backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                tension: 0.1
+            }];
+            pressureChart.update();
+
+            // Anomaly distribution
+            anomalyChart.data.datasets[0].data = [
+                data.stats.normal_count,
+                data.stats.total_anomalies
+            ];
+            anomalyChart.update();
+        }
+
+        function updateTable(data) {
+            const tbody = document.getElementById('logsTableBody');
+            tbody.innerHTML = '';
+
+            const logs = [...(data.logs || [])].sort((a, b) => 
+                new Date(b.timestamp) - new Date(a.timestamp)
+            ).slice(0, 50); // Show last 50 entries
+
+            logs.forEach(log => {
+                const row = document.createElement('tr');
+                row.className = log.is_anomaly ? 'anomaly-row' : 'normal-row';
+                
+                const date = new Date(log.timestamp);
+                const formattedDate = date.toLocaleString();
+                
+                row.innerHTML = `
+                    <td>${formattedDate}</td>
+                    <td>${log.sensor_id}</td>
+                    <td>${log.temperature.toFixed(2)}</td>
+                    <td>${log.humidity.toFixed(2)}</td>
+                    <td>${log.pressure.toFixed(2)}</td>
+                    <td>
+                        <span class="badge ${log.is_anomaly ? 'badge-anomaly' : 'badge-normal'}">
+                            ${log.is_anomaly ? '⚠️ Anomaly' : '✓ Normal'}
+                        </span>
+                    </td>
+                    <td>${log.is_anomaly ? log.anomaly_score.toFixed(4) : '-'}</td>
+                `;
+                
+                tbody.appendChild(row);
+            });
+        }
+
+        function updateStats(data) {
+            document.getElementById('totalLogs').textContent = data.stats.total_logs;
+            document.getElementById('totalAnomalies').textContent = data.stats.total_anomalies;
+            document.getElementById('normalCount').textContent = data.stats.normal_count;
+            
+            if (data.stats.last_update) {
+                const date = new Date(data.stats.last_update);
+                document.getElementById('lastUpdate').textContent = 
+                    `Last update: ${date.toLocaleString()}`;
+            }
+        }
+
+        async function loadData() {
+            try {
+                const response = await fetch('/api/data');
+                const data = await response.json();
+                
+                updateStats(data);
+                updateCharts(data);
+                updateTable(data);
+            } catch (error) {
+                console.error('Error loading data:', error);
+            }
+        }
+
+        // Initialize charts on page load
+        initCharts();
+
+        // Load data on page load
+        loadData();
+
+        // Auto-refresh every 10 seconds
+        setInterval(loadData, 10000);
+    </script>
+</body>
+</html>
+
+
+
+
+

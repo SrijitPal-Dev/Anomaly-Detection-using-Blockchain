@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# Virtual environment (uncomment if you want to commit it)
+# venv/
+
+# Encryption
+encryption_key.key
+
+# Logs
+blockchain_logs.jsonl
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Blockchain
+network.json
+blockchain/organizations/
+blockchain/.env
+*.pem
+*.key
+*.crt
+
+# Environment
+.env
+.env.local
+
