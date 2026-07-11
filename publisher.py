@@ -73,19 +73,13 @@ class DataPublisher:
     # on_connect(client, userdata, flags, reasonCode, properties)
     def on_connect(self, client, userdata, flags, reason_code, properties=None):
         """Callback for when client connects to broker."""
-        if isinstance(reason_code, mqtt.ReasonCode):
-            success = not reason_code.is_failure
-        else:
-            success = reason_code == mqtt.MQTT_ERR_SUCCESS
-
-        if success:
+        if getattr(reason_code, "value", reason_code) == 0:
             print("Successfully connected to MQTT broker")
         else:
             print(f"Failed to connect, reason_code={reason_code}")
 
-    def on_publish(self, client, userdata, mid, properties=None, reason_codes=None):
+    def on_publish(self, client, userdata, mid, reason_code=None, properties=None):
         """Callback for when message is published."""
-        # You can add logging here if you want
         pass
 
     # ---------- DATA GENERATION ----------

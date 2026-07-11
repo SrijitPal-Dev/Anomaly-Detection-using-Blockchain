@@ -10,12 +10,35 @@ import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any, List, Optional
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
+
+_PROJECT_ROOT = Path(__file__).resolve().parent
+_BLOCKCHAIN_ENV = _PROJECT_ROOT / "blockchain" / ".env"
 
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "blockchain", ".env"))
+def _load_blockchain_env() -> None:
+    """Load blockchain/.env (bash 'export' syntax is not parsed by python-dotenv)."""
+    if not _BLOCKCHAIN_ENV.exists():
+        return
+    for line in _BLOCKCHAIN_ENV.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line.removeprefix("export ")
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_blockchain_env()
 
 
 class FabricClientError(Exception):
@@ -29,6 +52,7 @@ class FabricClient:
         self.channel = os.getenv("BLOCKCHAIN_CHANNEL", "mychannel")
         self.chaincode = os.getenv("BLOCKCHAIN_CHAINCODE", "anomaly-detection")
         self.peer_address = os.getenv("FABRIC_PEER_ADDRESS", "localhost:7051")
+        self.peer2_address = os.getenv("FABRIC_PEER2_ADDRESS", "localhost:9051")
         self.orderer_address = os.getenv("FABRIC_ORDERER_ADDRESS", "localhost:7050")
         self.msp_id = os.getenv("FABRIC_MSP_ID", "Org1MSP")
         self.crypto_path = os.getenv(
@@ -45,21 +69,18 @@ class FabricClient:
     def _resolve_peer_binary(self, configured_binary: str) -> str:
         if os.path.isabs(configured_binary) and os.path.exists(configured_binary):
             return configured_binary
-
-        if os.path.isabs(configured_binary):
-            return configured_binary
-
-        if shutil.which(configured_binary):
-            return shutil.which(configured_binary)
-
+        resolved = shutil.which(configured_binary)
+        if resolved:
+            return resolved
         fallback = os.path.expanduser("~/fabric-samples/bin/peer")
         if os.path.exists(fallback):
             return fallback
-
         return configured_binary
 
     def _check_availability(self) -> bool:
-        if not self.peer_binary or not shutil.which(self.peer_binary):
+        if not self.peer_binary or not (
+            os.path.isabs(self.peer_binary) and os.path.exists(self.peer_binary)
+        ) and not shutil.which(self.peer_binary):
             return False
         peer_tls = os.path.join(
             self.crypto_path,
@@ -106,6 +127,12 @@ class FabricClient:
             "peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt",
         )
 
+    def _peer2_tls_ca(self) -> str:
+        return os.path.join(
+            self.crypto_path,
+            "peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt",
+        )
+
     def invoke(self, function: str, *args: str) -> bool:
         """Submit a chaincode transaction (write to blockchain / CouchDB)."""
         payload = json.dumps({"function": function, "Args": list(args)})
@@ -128,6 +155,10 @@ class FabricClient:
             self.peer_address,
             "--tlsRootCertFiles",
             self._peer_tls_ca(),
+            "--peerAddresses",
+            self.peer2_address,
+            "--tlsRootCertFiles",
+            self._peer2_tls_ca(),
             "-c",
             payload,
         ]
@@ -138,7 +169,8 @@ class FabricClient:
             text=True,
             check=False,
         )
-        if result.returncode != 0:
+        output = f"{result.stdout}\n{result.stderr}"
+        if result.returncode != 0 or "status:200" not in output:
             raise FabricClientError(
                 f"Invoke {function} failed: {result.stderr or result.stdout}"
             )
