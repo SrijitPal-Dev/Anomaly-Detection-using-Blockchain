@@ -10,8 +10,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 FABRIC_SAMPLES_DIR="${FABRIC_SAMPLES_DIR:-${HOME}/fabric-samples}"
-FABRIC_VERSION="${FABRIC_VERSION:-3.1.3}"
-FABRIC_CA_VERSION="${FABRIC_CA_VERSION:-1.5.15}"
+FABRIC_VERSION="${FABRIC_VERSION:-2.5.12}"
 CHAINCODE_NAME="${BLOCKCHAIN_CHAINCODE:-anomaly-detection}"
 CHANNEL_NAME="${BLOCKCHAIN_CHANNEL:-mychannel}"
 
@@ -31,13 +30,12 @@ if [ ! -d "${FABRIC_SAMPLES_DIR}" ]; then
         https://github.com/hyperledger/fabric-samples.git "${FABRIC_SAMPLES_DIR}"
 fi
 
-# --- 2. Install Fabric binaries if peer version is missing or mismatched ---
-CURRENT_PEER_VERSION="$(peer version 2>/dev/null | awk '/Version:/ {print $2; exit}' || true)"
-if ! command -v peer &>/dev/null || [ "${CURRENT_PEER_VERSION}" != "v${FABRIC_VERSION}" ]; then
+# --- 2. Install Fabric binaries if peer not found ---
+if ! command -v peer &>/dev/null; then
     echo ">> Installing Fabric binaries (peer, configtxgen, etc.)..."
     cd "${FABRIC_SAMPLES_DIR}"
     curl -sSL https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh \
-        | bash -s -- -f "${FABRIC_VERSION}" -c "${FABRIC_CA_VERSION}" peer configtxgen configtxlator orderer fabric-ca-client
+        | bash -s -- "${FABRIC_VERSION}" 2.5 1.5
     export PATH="${FABRIC_SAMPLES_DIR}/bin:${PATH}"
 fi
 
@@ -48,29 +46,7 @@ if ! command -v peer &>/dev/null; then
     exit 1
 fi
 
-# --- 3. Ensure Go toolchain exists for chaincode packaging ---
-if ! command -v go &>/dev/null; then
-    echo ">> Go toolchain not found. Installing Go for chaincode packaging..."
-    if command -v brew &>/dev/null; then
-        brew install go
-    elif command -v apt-get &>/dev/null; then
-        sudo apt-get update
-        sudo apt-get install -y golang-go
-    else
-        echo "ERROR: 'go' binary not found. Install Go 1.20+ and re-run setup."
-        exit 1
-    fi
-fi
-
-if ! command -v go &>/dev/null; then
-    echo "ERROR: 'go' binary still not available after installation."
-    exit 1
-fi
-
-export PATH="$(go env GOROOT)/bin:${PATH}"
-
 echo ">> Using peer: $(which peer) ($(peer version 2>&1 | head -1))"
-echo ">> Using go: $(go version)"
 
 # --- 3. Start test-network with CouchDB ---
 TEST_NETWORK="${FABRIC_SAMPLES_DIR}/test-network"
@@ -78,15 +54,6 @@ cd "${TEST_NETWORK}"
 
 echo ">> Stopping any existing network..."
 ./network.sh down 2>/dev/null || true
-
-echo ">> Removing stale Fabric containers and volumes from prior runs..."
-for container_name in orderer.example.com peer0.org1.example.com peer0.org2.example.com couchdb0 couchdb1 ca_org1 ca_org2 ca_orderer; do
-    docker rm -f "${container_name}" >/dev/null 2>&1 || true
-done
-for volume_name in compose_orderer.example.com compose_peer0.org1.example.com compose_peer0.org2.example.com; do
-    docker volume rm -f "${volume_name}" >/dev/null 2>&1 || true
-done
-docker network rm fabric_test >/dev/null 2>&1 || true
 
 echo ">> Starting Fabric network with CouchDB state database..."
 ./network.sh up createChannel -c "${CHANNEL_NAME}" -ca -s couchdb
@@ -104,8 +71,7 @@ echo ">> Deploying chaincode from ${PROJECT_DIR}/chaincode ..."
     -ccp "${PROJECT_DIR}/chaincode" \
     -ccl go \
     -ccv 1.0 \
-    -ccs 1 \
-    -ccep "OR('Org1MSP.peer','Org2MSP.peer')"
+    -ccs 1
 
 # --- 5. Copy crypto material to project for Python client ---
 echo ">> Copying crypto material to ${PROJECT_DIR}/blockchain/ ..."
@@ -120,9 +86,9 @@ export PATH="${FABRIC_SAMPLES_DIR}/bin:\${PATH}"
 export FABRIC_PEER_BINARY=peer
 export FABRIC_CRYPTO_PATH="${PROJECT_DIR}/blockchain/organizations"
 export FABRIC_PEER_ADDRESS=localhost:7051
+export FABRIC_PEER2_ADDRESS=localhost:9051
 export FABRIC_ORDERER_ADDRESS=localhost:7050
 export FABRIC_MSP_ID=Org1MSP
-export FABRIC_CFG_PATH="${FABRIC_SAMPLES_DIR}/config"
 export BLOCKCHAIN_CHANNEL=${CHANNEL_NAME}
 export BLOCKCHAIN_CHAINCODE=${CHAINCODE_NAME}
 export MQTT_BROKER=localhost
